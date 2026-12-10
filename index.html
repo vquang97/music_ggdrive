@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nhạc trên Drive</title>
+<style>
+:root{--bg:#eef2f6;--fg:#14233b;--mut:#5b6b82;--card:#fff;--acc:#1f5fd1;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a2b;--fg:#e6edf7;--mut:#93a4bd;--card:#18253a;--acc:#7fabff;--on:#0c1626;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:760px;margin:auto;padding:16px 16px 190px}
+h1{font-size:1.5rem}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid #8886;border-radius:8px;padding:9px 12px}
+button{cursor:pointer}
+.main,button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.row>input,.row>select{flex:1;min-width:0}
+ul{list-style:none;padding:0}
+li{display:flex;gap:8px;margin-bottom:4px}
+li button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+li.now button:first-child{border:2px solid var(--acc)}
+small{display:block;color:var(--mut)}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:2px solid var(--acc);text-align:center}
+footer .row{justify-content:center;margin:6px 0 0}
+audio{width:100%;max-width:728px}
+</style>
+</head>
+<body>
+<main>
+<h1>Nhạc trên Drive</h1>
+<div class="row">
+<input id="cid" placeholder="Dán Google Client ID vào đây">
+<button id="login" class="main">Kết nối Drive</button>
+</div>
+<p id="status" role="status">Dán Client ID rồi bấm Kết nối Drive.</p>
+<div class="row"><input id="q" type="search" placeholder="Tìm bài hát hoặc thư mục"></div>
+<div class="row">
+<select id="folder"><option value="">Tất cả thư mục</option></select>
+<button id="favOnly" aria-pressed="false">♥ Yêu thích</button>
+</div>
+<ul id="list"></ul>
+</main>
+<footer>
+<div id="title">Chưa chọn bài</div>
+<audio id="player" controls></audio>
+<div class="row">
+<button id="prev">Bài trước</button>
+<button id="next">Bài sau</button>
+<button id="shuffle" aria-pressed="false">Ngẫu nhiên</button>
+<button id="repeat" aria-pressed="false">Lặp 1 bài</button>
+</div>
+</footer>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let token,songs=[],view=[],current,url,request=0;
+const favs=new Set(store.get('favs',[]));
+const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
+const say=t=>$('status').textContent=t;
+$('cid').value=store.get('cid','');
+
+$('login').onclick=()=>{
+  const id=$('cid').value.trim();
+  if(!id)return say('Bạn chưa dán Client ID.');
+  if(!window.google)return say('Chưa tải được thư viện Google. Kiểm tra mạng rồi tải lại trang.');
+  store.set('cid',id);
+  google.accounts.oauth2.initTokenClient({
+    client_id:id,
+    scope:'https://www.googleapis.com/auth/drive.readonly',
+    callback:r=>{
+      if(!r.access_token)return say('Đăng nhập không thành công.');
+      token=r.access_token;
+      load().catch(e=>say('Lỗi: '+e.message));
+    }
+  }).requestAccessToken();
+};
+
+async function api(path){
+  const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+token}});
+  if(r.status===401)throw Error('Phiên đăng nhập hết hạn, bấm Kết nối Drive lại.');
+  if(!r.ok)throw Error('Drive trả về mã '+r.status);
+  return r;
+}
+async function listAll(q){
+  let out=[],page='';
+  do{
+    const p=new URLSearchParams({q,pageSize:1000,fields:'nextPageToken,files(id,name,parents)',supportsAllDrives:true,includeItemsFromAllDrives:true});
+    if(page)p.set('pageToken',page);
+    const d=await(await api('files?'+p)).json();
+    out.push(...d.files);
+    page=d.nextPageToken;
+    say('Đang quét… '+out.length+' mục');
+  }while(page);
+  return out;
+}
+async function load(){
+  const folders=await listAll("mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const names=new Map(folders.map(f=>[f.id,f.name]));
+  const exts=['mp3','m4a','flac','wav','ogg','aac','opus'];
+  const files=await listAll("(mimeType contains 'audio/' or "+exts.map(e=>`fileExtension='${e}'`).join(' or ')+") and trashed=false");
+  songs=files.map(f=>{
+    const folder=names.get(f.parents?.[0])||'Khác';
+    const name=f.name.replace(/\.[^.]+$/,'');
+    return{id:f.id,name,folder,key:plain(name+' '+folder)};
+  }).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+  $('folder').length=1;
+  [...new Set(songs.map(s=>s.folder))].sort((a,b)=>a.localeCompare(b,'vi')).forEach(f=>$('folder').add(new Option(f,f)));
+  render();
+}
+
+function render(){
+  const words=plain($('q').value).split(/\s+/).filter(Boolean);
+  const f=$('folder').value,only=$('favOnly').ariaPressed==='true';
+  view=songs.filter(s=>(!f||s.folder===f)&&(!only||favs.has(s.id))&&words.every(w=>s.key.includes(w)));
+  say(view.length+' bài'+(view.length>300?' (hiện 300 bài đầu, gõ để lọc thêm)':''));
+  $('list').replaceChildren(...view.slice(0,300).map(s=>{
+    const li=document.createElement('li'),b=document.createElement('button'),h=document.createElement('button'),m=document.createElement('small');
+    li.className=s.id===current?'now':'';
+    m.textContent=s.folder;
+    b.append(s.name,m);
+    b.onclick=()=>play(s);
+    h.textContent=favs.has(s.id)?'♥':'♡';
+    h.ariaLabel='Yêu thích';
+    h.onclick=()=>{favs.has(s.id)?favs.delete(s.id):favs.add(s.id);store.set('favs',[...favs]);render()};
+    li.append(b,h);
+    return li;
+  }));
+}
+
+async function play(s){
+  const mine=++request;
+  current=s.id;
+  render();
+  $('player').pause();
+  $('title').textContent='Đang tải: '+s.name;
+  try{
+    const blob=await(await api(`files/${s.id}?alt=media&supportsAllDrives=true`)).blob();
+    if(mine!==request)return;
+    if(url)URL.revokeObjectURL(url);
+    $('player').src=url=URL.createObjectURL(blob);
+    $('title').textContent=s.name;
+    if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,album:s.folder});
+    await $('player').play().catch(()=>$('title').textContent=s.name+' (bấm nút phát)');
+  }catch(e){if(mine===request)$('title').textContent='Không phát được: '+e.message}
+}
+function step(d){
+  if(!view.length)return;
+  const i=view.findIndex(s=>s.id===current);
+  let n=i<0?0:(i+d+view.length)%view.length;
+  if($('shuffle').ariaPressed==='true'&&view.length>1)do n=Math.floor(Math.random()*view.length);while(n===i);
+  play(view[n]);
+}
+$('q').oninput=$('folder').onchange=render;
+for(const id of['favOnly','shuffle','repeat'])$(id).onclick=e=>{
+  const b=e.currentTarget;
+  b.ariaPressed=String(b.ariaPressed!=='true');
+  if(id==='favOnly')render();
+  if(id==='repeat')$('player').loop=b.ariaPressed==='true';
+};
+$('prev').onclick=()=>step(-1);
+$('next').onclick=()=>step(1);
+$('player').onended=()=>step(1);
+if('mediaSession'in navigator){
+  navigator.mediaSession.setActionHandler('previoustrack',()=>step(-1));
+  navigator.mediaSession.setActionHandler('nexttrack',()=>step(1));
+}
+</script>
+</body>
+</html>
