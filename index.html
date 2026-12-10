@@ -33,6 +33,7 @@ audio{width:100%;max-width:728px}
 <input id="cid" placeholder="Dán Google Client ID vào đây">
 <button id="login" class="main">Kết nối Drive</button>
 </div>
+<div class="row"><input id="root" placeholder="Dán link thư mục nhạc (để trống = quét cả Drive)"></div>
 <p id="status" role="status">Dán Client ID rồi bấm Kết nối Drive.</p>
 <div class="row"><input id="q" type="search" placeholder="Tìm bài hát hoặc thư mục"></div>
 <div class="row">
@@ -60,6 +61,7 @@ const favs=new Set(store.get('favs',[]));
 const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const say=t=>$('status').textContent=t;
 $('cid').value=store.get('cid','');
+$('root').value=store.get('root','');
 
 $('login').onclick=()=>{
   const id=$('cid').value.trim();
@@ -83,10 +85,10 @@ async function api(path){
   if(!r.ok)throw Error('Drive trả về mã '+r.status);
   return r;
 }
-async function listAll(q){
+async function listAll(q,extra){
   let out=[],page='';
   do{
-    const p=new URLSearchParams({q,pageSize:1000,fields:'nextPageToken,files(id,name,parents)',supportsAllDrives:true,includeItemsFromAllDrives:true});
+    const p=new URLSearchParams({q,pageSize:1000,fields:`nextPageToken,files(id,name,parents${extra?','+extra:''})`,supportsAllDrives:true,includeItemsFromAllDrives:true});
     if(page)p.set('pageToken',page);
     const d=await(await api('files?'+p)).json();
     out.push(...d.files);
@@ -96,10 +98,30 @@ async function listAll(q){
   return out;
 }
 async function load(){
-  const folders=await listAll("mimeType='application/vnd.google-apps.folder' and trashed=false");
-  const names=new Map(folders.map(f=>[f.id,f.name]));
+  const link=$('root').value.trim();
+  store.set('root',link);
+  const root=link.match(/(?:folders\/|[?&]id=)([\w-]+)/)?.[1]||link;
+  const isFolder="mimeType='application/vnd.google-apps.folder'";
   const exts=['mp3','m4a','flac','wav','ogg','aac','opus'];
-  const files=await listAll("(mimeType contains 'audio/' or "+exts.map(e=>`fileExtension='${e}'`).join(' or ')+") and trashed=false");
+  const isAudio="mimeType contains 'audio/' or "+exts.map(e=>`fileExtension='${e}'`).join(' or ');
+  let names=new Map(),files=[];
+  if(root){
+    const top=await(await api(`files/${encodeURIComponent(root)}?fields=name&supportsAllDrives=true`)).json();
+    names.set(root,top.name);
+    let queue=[root];
+    while(queue.length){
+      const parents=queue.splice(0,25).map(id=>`'${id}' in parents`).join(' or ');
+      for(const x of await listAll(`(${parents}) and (${isFolder} or ${isAudio}) and trashed=false`,'mimeType')){
+        if(x.mimeType==='application/vnd.google-apps.folder'){
+          if(!names.has(x.id)){names.set(x.id,x.name);queue.push(x.id)}
+        }else files.push(x);
+      }
+      say('Đang quét… '+files.length+' bài');
+    }
+  }else{
+    names=new Map((await listAll(isFolder+' and trashed=false')).map(f=>[f.id,f.name]));
+    files=await listAll(`(${isAudio}) and trashed=false`);
+  }
   songs=files.map(f=>{
     const folder=names.get(f.parents?.[0])||'Khác';
     const name=f.name.replace(/\.[^.]+$/,'');
