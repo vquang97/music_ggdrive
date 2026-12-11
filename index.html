@@ -5,70 +5,101 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Nhạc trên Drive</title>
 <style>
-:root{--bg:#eef2f6;--fg:#14233b;--mut:#5b6b82;--card:#fff;--acc:#1f5fd1;--on:#fff;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#101a2b;--fg:#e6edf7;--mut:#93a4bd;--card:#18253a;--acc:#7fabff;--on:#0c1626;color-scheme:dark}}
+:root{--bg:#fbfbfd;--side:#f0f0f6;--fg:#181824;--mut:#6b6b7e;--line:#8883;--acc:#5b45e0;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#15151d;--side:#1d1d28;--fg:#f0f0f7;--mut:#9d9db1;--acc:#a798ff;--on:#15151d;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:760px;margin:auto;padding:16px 16px 190px}
-h1{font-size:1.5rem}
-input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid #8886;border-radius:8px;padding:9px 12px}
-button{cursor:pointer}
-.main,button[aria-pressed=true]{background:var(--acc);color:var(--on)}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.row>input,.row>select{flex:1;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+input,button{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:8px 10px;border-radius:8px}
+button:hover{background:var(--line)}
+input:not([type=range]){width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+aside{position:fixed;top:0;bottom:0;left:0;width:230px;background:var(--side);padding:20px 14px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+aside h1{font-size:1.2rem;margin:0 0 10px;color:var(--acc)}
+aside button{text-align:left}
+button[aria-pressed=true]{color:var(--acc);font-weight:600;background:var(--line)}
+main{margin-left:230px;padding:24px 28px 170px}
+.main,.main:hover{background:var(--acc);color:var(--on);font-weight:600}
+#setup{max-width:560px;display:grid;gap:8px;margin-bottom:20px}
+#path{display:flex;flex-wrap:wrap;font-size:1.3rem;font-weight:700}
+#status{color:var(--mut)}
 ul{list-style:none;padding:0}
-#folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-#folders button{width:100%;height:100%;text-align:left;overflow-wrap:anywhere}
-li{display:flex;gap:8px;margin-bottom:4px}
-li button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
-li.now button:first-child{border:2px solid var(--acc)}
-small{display:block;color:var(--mut)}
-footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:2px solid var(--acc);text-align:center}
-footer .row{justify-content:center;margin:6px 0 0}
-audio{width:100%;max-width:728px}
+#folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:18px}
+#folders button{width:100%;padding:0;text-align:left;overflow-wrap:anywhere}
+#folders button::before{content:"♫";display:grid;place-items:center;aspect-ratio:1;border-radius:12px;margin-bottom:8px;font-size:3rem;color:#fff;background:linear-gradient(145deg,#6d55e8,#1fa7a0)}
+#folders li:nth-child(3n+2) button::before{background:linear-gradient(145deg,#2563c9,#8b5cf6)}
+#folders li:nth-child(3n) button::before{background:linear-gradient(145deg,#0f8f83,#2f6fd0)}
+#list li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+#list li button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+#list li.now{color:var(--acc);font-weight:600}
+small{display:block;color:var(--mut);font-weight:400}
+footer{position:fixed;left:246px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--side) 90%,transparent);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:16px;padding:8px 16px;text-align:center}
+#title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctl{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+#toggle{width:44px;height:44px;border-radius:50%;background:var(--acc);color:var(--on)}
+.seek{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
+input[type=range]{flex:1;accent-color:var(--acc)}
+@media(max-width:700px){
+aside{position:static;width:auto;flex-direction:row;flex-wrap:wrap}
+aside h1,aside input{width:100%}
+main{margin:0;padding:16px 16px 190px}
+footer{left:8px;right:8px}
+}
 </style>
 </head>
 <body>
-<main>
-<h1>Nhạc trên Drive</h1>
-<div class="row">
-<input id="cid" placeholder="Dán Google Client ID vào đây">
-<button id="login" class="main">Kết nối Drive</button>
-</div>
-<div class="row"><input id="root" placeholder="Dán link thư mục nhạc (để trống = quét cả Drive)"></div>
-<p id="status" role="status">Dán Client ID rồi bấm Kết nối Drive.</p>
-<div class="row"><input id="q" type="search" placeholder="Tìm bài hát hoặc thư mục"></div>
-<div class="row">
-<button id="all" aria-pressed="false">Tìm tất cả thư mục</button>
+<aside>
+<h1>Nhạc của tôi</h1>
+<input id="q" type="search" placeholder="Tìm bài hát, thư mục">
+<button id="home">Thư viện</button>
 <button id="favOnly" aria-pressed="false">♥ Yêu thích</button>
-</div>
-<nav id="path" class="row"></nav>
-<button id="playAll" class="main">Phát tất cả</button>
+<button id="all" aria-pressed="false">Tìm toàn bộ</button>
+<button id="login">Đăng nhập</button>
+<button id="rescan">Quét lại</button>
+<button id="edit">Sửa thư mục</button>
+</aside>
+<main>
+<section id="setup">
+<input id="cid" placeholder="Google Client ID">
+<div id="roots" style="display:grid;gap:8px"></div>
+<button id="start" class="main">Lưu và quét</button>
+</section>
+<nav id="path"></nav>
+<p id="status" role="status">Nhập Client ID, link thư mục rồi bấm Lưu và quét.</p>
+<button id="playAll" class="main">▶ Phát tất cả</button>
 <ul id="folders"></ul>
 <ul id="list"></ul>
 </main>
 <footer>
 <div id="title">Chưa chọn bài</div>
-<audio id="player" controls></audio>
-<div class="row">
-<button id="prev">Bài trước</button>
-<button id="next">Bài sau</button>
+<div class="seek"><span id="now">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Tua bài"><span id="dur">0:00</span></div>
+<div class="ctl">
 <button id="shuffle" aria-pressed="false">Ngẫu nhiên</button>
+<button id="prev" aria-label="Bài trước">⏮</button>
+<button id="toggle" aria-label="Phát hoặc tạm dừng">▶</button>
+<button id="next" aria-label="Bài sau">⏭</button>
 <button id="repeat" aria-pressed="false">Lặp 1 bài</button>
 </div>
+<audio id="player"></audio>
 </footer>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <script>
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',rootId='';
+let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',rootId='',scan=0,scanning=false;
 const favs=new Set(store.get('favs',[]));
 const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const say=t=>$('status').textContent=t;
 $('cid').value=store.get('cid','');
-$('root').value=store.get('root','');
+const saved=store.get('roots',[store.get('root','')]);
+for(let i=0;i<10;i++){
+  const x=document.createElement('input');
+  x.placeholder='Link thư mục '+(i+1);x.value=saved[i]||'';
+  $('roots').append(x);
+}
+const links=()=>[...$('roots').children].map(x=>x.value.trim()).filter(Boolean);
 
-$('login').onclick=()=>{
+function signIn(then){
   const id=$('cid').value.trim();
   if(!id)return say('Bạn chưa dán Client ID.');
   if(!window.google)return say('Chưa tải được thư viện Google. Kiểm tra mạng rồi tải lại trang.');
@@ -79,63 +110,104 @@ $('login').onclick=()=>{
     callback:r=>{
       if(!r.access_token)return say('Đăng nhập không thành công.');
       token=r.access_token;
-      load().catch(e=>say('Lỗi: '+e.message));
+      then();
     }
   }).requestAccessToken();
-};
+}
+const startScan=()=>load().catch(e=>{scanning=false;say('Lỗi: '+e.message)});
+$('login').onclick=()=>signIn(()=>say('Đã đăng nhập.'));
+$('rescan').onclick=$('start').onclick=()=>token?startScan():signIn(startScan);
+$('edit').onclick=()=>$('setup').hidden=!$('setup').hidden;
+$('home').onclick=()=>{$('favOnly').ariaPressed='false';go('')};
+
+function db(mode,act){
+  return new Promise((ok,no)=>{
+    const o=indexedDB.open('nhac',1);
+    o.onupgradeneeded=()=>o.result.createObjectStore('c');
+    o.onerror=()=>no(o.error);
+    o.onsuccess=()=>{
+      const t=o.result.transaction('c',mode),r=act(t.objectStore('c'));
+      t.oncomplete=()=>{o.result.close();ok(r.result)};
+      t.onerror=()=>no(t.error);
+    };
+  });
+}
+db('readonly',c=>c.get('lib')).then(d=>{
+  if(!d||scan)return;
+  $('setup').hidden=true;
+  tree=new Map(d.tree);rootId=cwd='';
+  show(d.files);
+}).catch(()=>{});
 
 async function api(path){
   const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+token}});
+  if(r.status===401)token='';
   if(r.status===401)throw Error('Phiên đăng nhập hết hạn, bấm Kết nối Drive lại.');
   if(!r.ok)throw Error('Drive trả về mã '+r.status);
   return r;
 }
-async function listAll(q,extra){
+async function listAll(q,extra,onPage){
   let out=[],page='';
   do{
     const p=new URLSearchParams({q,pageSize:1000,fields:`nextPageToken,files(id,name,parents${extra?','+extra:''})`,supportsAllDrives:true,includeItemsFromAllDrives:true});
     if(page)p.set('pageToken',page);
     const d=await(await api('files?'+p)).json();
     out.push(...d.files);
+    onPage?.(d.files);
     page=d.nextPageToken;
-    say('Đang quét… '+out.length+' mục');
+    if(!onPage)say('Đang quét… '+out.length+' mục');
   }while(page);
   return out;
 }
 async function load(){
-  const link=$('root').value.trim();
-  store.set('root',link);
-  const root=link.match(/(?:folders\/|[?&]id=)([\w-]+)/)?.[1]||link;
+  store.set('roots',links());
+  const roots=[...new Set(links().map(l=>l.match(/(?:folders\/|[?&]id=)([\w-]+)/)?.[1]||l))];
   const isFolder="mimeType='application/vnd.google-apps.folder'";
   const exts=['mp3','m4a','flac','wav','ogg','aac','opus'];
   const isAudio="mimeType contains 'audio/' or "+exts.map(e=>`fileExtension='${e}'`).join(' or ');
-  let names=new Map(),files=[];
-  tree=new Map();
-  if(root){
-    const top=await(await api(`files/${encodeURIComponent(root)}?fields=name&supportsAllDrives=true`)).json();
-    names.set(root,top.name);
-    tree.set(root,{name:top.name});
-    let queue=[root];
-    while(queue.length){
-      const parents=queue.splice(0,25).map(id=>`'${id}' in parents`).join(' or ');
-      for(const x of await listAll(`(${parents}) and (${isFolder} or ${isAudio}) and trashed=false`,'mimeType')){
-        if(x.mimeType==='application/vnd.google-apps.folder'){
-          if(!names.has(x.id)){names.set(x.id,x.name);tree.set(x.id,{name:x.name,parent:x.parents?.[0]});queue.push(x.id)}
-        }else files.push(x);
-      }
-      say('Đang quét… '+files.length+' bài');
+  const mine=++scan;
+  const files=[];
+  scanning=true;tree=new Map();songs=[];queue=[];rootId='';cwd='';
+  render();
+  if(roots.length){
+    for(const id of roots){
+      const info=await(await api(`files/${encodeURIComponent(id)}?fields=name&supportsAllDrives=true`)).json();
+      tree.set(id,{name:info.name});
+    }
+    const todo=[...roots];
+    while(todo.length&&mine===scan){
+      const batches=[];
+      while(todo.length&&batches.length<5)batches.push(todo.splice(0,25));
+      await Promise.all(batches.map(ids=>{
+        const parents=ids.map(id=>`'${id}' in parents`).join(' or ');
+        return listAll(`(${parents}) and (${isFolder} or ${isAudio}) and trashed=false`,'mimeType',page=>{
+          if(mine!==scan)return;
+          for(const x of page){
+            if(x.mimeType!=='application/vnd.google-apps.folder')files.push(x);
+            else if(!tree.has(x.id)){tree.set(x.id,{name:x.name,parent:x.parents?.[0]});todo.push(x.id)}
+          }
+        });
+      }));
+      if(mine===scan)show(files);
     }
   }else{
     const all=await listAll(isFolder+' and trashed=false');
-    names=new Map(all.map(f=>[f.id,f.name]));
     all.forEach(f=>tree.set(f.id,{name:f.name,parent:f.parents?.[0]}));
-    files=await listAll(`(${isAudio}) and trashed=false`);
+    await listAll(`(${isAudio}) and trashed=false`,'',page=>{
+      if(mine!==scan)return;
+      files.push(...page);show(files);
+    });
   }
-  rootId=root;cwd=root;
+  if(mine===scan){
+    scanning=false;show(files);$('setup').hidden=true;
+    db('readwrite',c=>c.put({files,tree:[...tree],rootId},'lib')).catch(()=>{});
+  }
+}
+function show(files){
   for(const f of tree.values()){f.count=0;if(!tree.has(f.parent))f.parent=''}
   songs=files.map(f=>{
     const parent=tree.has(f.parents?.[0])?f.parents[0]:'';
-    const folder=names.get(parent)||'Khác';
+    const folder=tree.get(parent)?.name||'Khác';
     const name=f.name.replace(/\.[^.]+$/,'');
     const up=chain(parent);
     up.forEach(id=>tree.get(id).count++);
@@ -182,50 +254,68 @@ function render(){
     return li;
   }));
   const crumbs=chain(cwd).map(id=>[id,tree.get(id).name]);
-  if(!rootId)crumbs.unshift(['','Drive']);
+  if(!rootId)crumbs.unshift(['','Thư viện']);
   $('path').replaceChildren(...crumbs.map(([id,name])=>{
     const b=document.createElement('button');
     b.textContent=name+' ›';b.onclick=()=>go(id);
     return b;
   }));
-  say(browsing?subs.length+' thư mục, '+view.length+' bài ở đây':view.length+' bài'+(view.length>300?' (hiện 300 bài đầu)':''));
+  say((scanning?'Đang quét… đã thấy '+songs.length+' bài. ':'')+(browsing?subs.length+' thư mục, '+view.length+' bài ở đây':view.length+' bài'+(view.length>300?' (hiện 300 bài đầu)':'')));
   $('list').replaceChildren(...view.slice(0,300).map(s=>{
     const li=document.createElement('li'),h=document.createElement('button');
     li.className=s.id===current?'now':'';
     h.textContent=favs.has(s.id)?'♥':'♡';
     h.ariaLabel='Yêu thích';
     h.onclick=()=>{favs.has(s.id)?favs.delete(s.id):favs.add(s.id);store.set('favs',[...favs]);render()};
-    li.append(button(s.name,s.folder,()=>{queue=[...view];play(s)}),h);
+    li.append(button(s.name,s.folder,()=>{queue=[...view];ahead=ahead?.id===s.id?ahead:null;play(s)}),h);
     return li;
   }));
 }
 
+const fetchSong=s=>api(`files/${s.id}?alt=media&supportsAllDrives=true`).then(r=>r.blob());
+let ahead;
+function pick(d){
+  if(!queue.length)return;
+  const i=queue.findIndex(s=>s.id===current);
+  let n=i<0?0:(i+d+queue.length)%queue.length;
+  if($('shuffle').ariaPressed==='true'&&queue.length>1)do n=Math.floor(Math.random()*queue.length);while(n===i);
+  return queue[n];
+}
 async function play(s){
+  if(!token)return signIn(()=>play(s));
   const mine=++request;
   current=s.id;
   render();
   $('player').pause();
   $('title').textContent='Đang tải: '+s.name;
   try{
-    const blob=await(await api(`files/${s.id}?alt=media&supportsAllDrives=true`)).blob();
+    const ready=ahead?.id===s.id&&await ahead.blob;
+    const blob=ready||await fetchSong(s);
     if(mine!==request)return;
     if(url)URL.revokeObjectURL(url);
     $('player').src=url=URL.createObjectURL(blob);
     $('title').textContent=s.name;
     if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,album:s.folder});
     await $('player').play().catch(()=>$('title').textContent=s.name+' (bấm nút phát)');
+    if(mine!==request)return;
+    const next=pick(1);
+    ahead=next&&next.id!==s.id?{id:next.id,song:next,blob:fetchSong(next).catch(()=>null)}:null;
   }catch(e){if(mine===request)$('title').textContent='Không phát được: '+e.message}
 }
 function step(d){
-  if(!queue.length)return;
-  const i=queue.findIndex(s=>s.id===current);
-  let n=i<0?0:(i+d+queue.length)%queue.length;
-  if($('shuffle').ariaPressed==='true'&&queue.length>1)do n=Math.floor(Math.random()*queue.length);while(n===i);
-  play(queue[n]);
+  const s=d>0&&ahead?ahead.song:pick(d);
+  if(s)play(s);
 }
 $('q').oninput=render;
+const clock=t=>isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
+const au=$('player');
+$('toggle').onclick=()=>{if(au.src)au.paused?au.play():au.pause()};
+au.onplay=au.onpause=()=>$('toggle').textContent=au.paused?'▶':'❚❚';
+au.ontimeupdate=au.onloadedmetadata=()=>{$('now').textContent=clock(au.currentTime);$('dur').textContent=clock(au.duration);$('seek').value=au.currentTime/au.duration*1000||0};
+$('seek').oninput=()=>{if(au.duration)au.currentTime=$('seek').value/1000*au.duration};
 $('playAll').onclick=()=>{
   const q=words($('q').value).length||$('favOnly').ariaPressed==='true';
+  ahead=null;
   queue=q?[...view]:songs.filter(s=>!cwd||s.up.includes(cwd));
   if(queue.length)play($('shuffle').ariaPressed==='true'?queue[Math.floor(Math.random()*queue.length)]:queue[0]);
 };
@@ -233,6 +323,7 @@ for(const id of['all','favOnly','shuffle','repeat'])$(id).onclick=e=>{
   const b=e.currentTarget;
   b.ariaPressed=String(b.ariaPressed!=='true');
   if(id==='favOnly'||id==='all')render();
+  if(id==='shuffle')ahead=null;
   if(id==='repeat')$('player').loop=b.ariaPressed==='true';
 };
 $('prev').onclick=()=>step(-1);
