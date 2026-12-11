@@ -25,10 +25,12 @@ main{margin-left:230px;padding:24px 28px 170px}
 #status{color:var(--mut)}
 ul{list-style:none;padding:0}
 #folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:18px}
-#folders button{width:100%;padding:0;text-align:left;overflow-wrap:anywhere}
-#folders button::before{content:"♫";display:grid;place-items:center;aspect-ratio:1;border-radius:12px;margin-bottom:8px;font-size:3rem;color:#fff;background:linear-gradient(145deg,#6d55e8,#1fa7a0)}
-#folders li:nth-child(3n+2) button::before{background:linear-gradient(145deg,#2563c9,#8b5cf6)}
-#folders li:nth-child(3n) button::before{background:linear-gradient(145deg,#0f8f83,#2f6fd0)}
+#folders .card{width:100%;padding:0;text-align:left;overflow-wrap:anywhere}
+#folders .card::before{content:"♫";display:grid;place-items:center;aspect-ratio:1;border-radius:12px;margin-bottom:8px;font-size:3rem;color:#fff;background:linear-gradient(145deg,#6d55e8,#1fa7a0)}
+#folders li:nth-child(3n+2) button.card::before{background:linear-gradient(145deg,#2563c9,#8b5cf6)}
+#folders li:nth-child(3n) button.card::before{background:linear-gradient(145deg,#0f8f83,#2f6fd0)}
+#folders li{position:relative}
+#folders li button:not(.card){position:absolute;top:6px;right:6px;background:var(--bg)}
 #list li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
 #list li button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
 #list li.now{color:var(--acc);font-weight:600}
@@ -50,7 +52,7 @@ footer{left:8px;right:8px}
 <body>
 <aside>
 <h1>Nhạc của tôi</h1>
-<input id="q" type="search" placeholder="Tìm bài hát, thư mục">
+<input id="q" type="search" placeholder="Tìm album, bài hát">
 <button id="home">Thư viện</button>
 <button id="favOnly" aria-pressed="false">♥ Yêu thích</button>
 <button id="all" aria-pressed="false">Tìm toàn bộ</button>
@@ -86,7 +88,7 @@ footer{left:8px;right:8px}
 <script>
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',rootId='',scan=0,scanning=false;
+let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',shown=[],rootId='',scan=0,scanning=false;
 const favs=new Set(store.get('favs',[]));
 const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const say=t=>$('status').textContent=t;
@@ -235,6 +237,13 @@ function button(text,sub,act){
   m.textContent=sub;b.append(text,m);b.onclick=act;
   return b;
 }
+function heart(id,label){
+  const h=document.createElement('button');
+  h.textContent=favs.has(id)?'♥':'♡';
+  h.ariaLabel=label;h.ariaPressed=String(favs.has(id));
+  h.onclick=()=>{favs.has(id)?favs.delete(id):favs.add(id);store.set('favs',[...favs]);render()};
+  return h;
+}
 function go(id){cwd=id;$('q').value='';render()}
 
 function render(){
@@ -247,10 +256,21 @@ function render(){
     return q.every(w=>hit(s.n,w)||hit(s.p,w));
   });
   if(q.length)view.sort((a,b)=>score(b,q)-score(a,q));
-  const subs=browsing?[...tree].filter(([,f])=>f.parent===cwd&&f.count).sort((a,b)=>a[1].name.localeCompare(b[1].name,'vi',{numeric:true})):[];
+  const inScope=id=>every||!cwd||(id!==cwd&&chain(id).includes(cwd));
+  const subs=[...tree].filter(([id,f])=>{
+    if(!f.count)return false;
+    if(browsing)return f.parent===cwd;
+    if(only&&!favs.has(id))return false;
+    if(q.length&&!only&&!inScope(id))return false;
+    const n=words(f.name);
+    return q.every(w=>hit(n,w));
+  }).sort((a,b)=>a[1].name.localeCompare(b[1].name,'vi',{numeric:true}));
+  shown=subs.map(x=>x[0]);
   $('folders').replaceChildren(...subs.map(([id,f])=>{
     const li=document.createElement('li');
-    li.append(button('📁 '+f.name,f.count+' bài',()=>go(id)));
+    const card=button(f.name,f.count+' bài',()=>{$('favOnly').ariaPressed='false';go(id)});
+    card.className='card';
+    li.append(card,heart(id,'Yêu thích album'));
     return li;
   }));
   const crumbs=chain(cwd).map(id=>[id,tree.get(id).name]);
@@ -260,14 +280,11 @@ function render(){
     b.textContent=name+' ›';b.onclick=()=>go(id);
     return b;
   }));
-  say((scanning?'Đang quét… đã thấy '+songs.length+' bài. ':'')+(browsing?subs.length+' thư mục, '+view.length+' bài ở đây':view.length+' bài'+(view.length>300?' (hiện 300 bài đầu)':'')));
+  say((scanning?'Đang quét… đã thấy '+songs.length+' bài. ':'')+(browsing?subs.length+' album, '+view.length+' bài ở đây':subs.length+' album, '+view.length+' bài'+(view.length>300?' (hiện 300 bài đầu)':'')));
   $('list').replaceChildren(...view.slice(0,300).map(s=>{
-    const li=document.createElement('li'),h=document.createElement('button');
+    const li=document.createElement('li');
     li.className=s.id===current?'now':'';
-    h.textContent=favs.has(s.id)?'♥':'♡';
-    h.ariaLabel='Yêu thích';
-    h.onclick=()=>{favs.has(s.id)?favs.delete(s.id):favs.add(s.id);store.set('favs',[...favs]);render()};
-    li.append(button(s.name,s.folder,()=>{queue=[...view];ahead=ahead?.id===s.id?ahead:null;play(s)}),h);
+    li.append(button(s.name,s.folder,()=>{queue=[...view];ahead=ahead?.id===s.id?ahead:null;play(s)}),heart(s.id,'Yêu thích bài'));
     return li;
   }));
 }
@@ -316,7 +333,8 @@ $('seek').oninput=()=>{if(au.duration)au.currentTime=$('seek').value/1000*au.dur
 $('playAll').onclick=()=>{
   const q=words($('q').value).length||$('favOnly').ariaPressed==='true';
   ahead=null;
-  queue=q?[...view]:songs.filter(s=>!cwd||s.up.includes(cwd));
+  const only=$('favOnly').ariaPressed==='true';
+  queue=q?songs.filter(s=>view.includes(s)||((only||!view.length)&&s.up.some(id=>shown.includes(id)))):songs.filter(s=>!cwd||s.up.includes(cwd));
   if(queue.length)play($('shuffle').ariaPressed==='true'?queue[Math.floor(Math.random()*queue.length)]:queue[0]);
 };
 for(const id of['all','favOnly','shuffle','repeat'])$(id).onclick=e=>{
