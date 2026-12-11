@@ -61,7 +61,7 @@ audio{width:100%;max-width:728px}
 <script>
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',top='';
+let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',rootId='';
 const favs=new Set(store.get('favs',[]));
 const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const say=t=>$('status').textContent=t;
@@ -131,7 +131,7 @@ async function load(){
     all.forEach(f=>tree.set(f.id,{name:f.name,parent:f.parents?.[0]}));
     files=await listAll(`(${isAudio}) and trashed=false`);
   }
-  top=root;cwd=root;
+  rootId=root;cwd=root;
   for(const f of tree.values()){f.count=0;if(!tree.has(f.parent))f.parent=''}
   songs=files.map(f=>{
     const parent=tree.has(f.parents?.[0])?f.parents[0]:'';
@@ -182,7 +182,7 @@ function render(){
     return li;
   }));
   const crumbs=chain(cwd).map(id=>[id,tree.get(id).name]);
-  if(!top)crumbs.unshift(['','Drive']);
+  if(!rootId)crumbs.unshift(['','Drive']);
   $('path').replaceChildren(...crumbs.map(([id,name])=>{
     const b=document.createElement('button');
     b.textContent=name+' ›';b.onclick=()=>go(id);
