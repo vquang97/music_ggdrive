@@ -17,6 +17,8 @@ button{cursor:pointer}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .row>input,.row>select{flex:1;min-width:0}
 ul{list-style:none;padding:0}
+#folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#folders button{width:100%;height:100%;text-align:left;overflow-wrap:anywhere}
 li{display:flex;gap:8px;margin-bottom:4px}
 li button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
 li.now button:first-child{border:2px solid var(--acc)}
@@ -37,9 +39,12 @@ audio{width:100%;max-width:728px}
 <p id="status" role="status">Dán Client ID rồi bấm Kết nối Drive.</p>
 <div class="row"><input id="q" type="search" placeholder="Tìm bài hát hoặc thư mục"></div>
 <div class="row">
-<select id="folder"><option value="">Tất cả thư mục</option></select>
+<button id="all" aria-pressed="false">Tìm tất cả thư mục</button>
 <button id="favOnly" aria-pressed="false">♥ Yêu thích</button>
 </div>
+<nav id="path" class="row"></nav>
+<button id="playAll" class="main">Phát tất cả</button>
+<ul id="folders"></ul>
 <ul id="list"></ul>
 </main>
 <footer>
@@ -56,7 +61,7 @@ audio{width:100%;max-width:728px}
 <script>
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let token,songs=[],view=[],current,url,request=0;
+let token,songs=[],view=[],queue=[],current,url,request=0,tree=new Map(),cwd='',top='';
 const favs=new Set(store.get('favs',[]));
 const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
 const say=t=>$('status').textContent=t;
@@ -105,48 +110,92 @@ async function load(){
   const exts=['mp3','m4a','flac','wav','ogg','aac','opus'];
   const isAudio="mimeType contains 'audio/' or "+exts.map(e=>`fileExtension='${e}'`).join(' or ');
   let names=new Map(),files=[];
+  tree=new Map();
   if(root){
     const top=await(await api(`files/${encodeURIComponent(root)}?fields=name&supportsAllDrives=true`)).json();
     names.set(root,top.name);
+    tree.set(root,{name:top.name});
     let queue=[root];
     while(queue.length){
       const parents=queue.splice(0,25).map(id=>`'${id}' in parents`).join(' or ');
       for(const x of await listAll(`(${parents}) and (${isFolder} or ${isAudio}) and trashed=false`,'mimeType')){
         if(x.mimeType==='application/vnd.google-apps.folder'){
-          if(!names.has(x.id)){names.set(x.id,x.name);queue.push(x.id)}
+          if(!names.has(x.id)){names.set(x.id,x.name);tree.set(x.id,{name:x.name,parent:x.parents?.[0]});queue.push(x.id)}
         }else files.push(x);
       }
       say('Đang quét… '+files.length+' bài');
     }
   }else{
-    names=new Map((await listAll(isFolder+' and trashed=false')).map(f=>[f.id,f.name]));
+    const all=await listAll(isFolder+' and trashed=false');
+    names=new Map(all.map(f=>[f.id,f.name]));
+    all.forEach(f=>tree.set(f.id,{name:f.name,parent:f.parents?.[0]}));
     files=await listAll(`(${isAudio}) and trashed=false`);
   }
+  top=root;cwd=root;
+  for(const f of tree.values()){f.count=0;if(!tree.has(f.parent))f.parent=''}
   songs=files.map(f=>{
-    const folder=names.get(f.parents?.[0])||'Khác';
+    const parent=tree.has(f.parents?.[0])?f.parents[0]:'';
+    const folder=names.get(parent)||'Khác';
     const name=f.name.replace(/\.[^.]+$/,'');
-    return{id:f.id,name,folder,key:plain(name+' '+folder)};
-  }).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
-  $('folder').length=1;
-  [...new Set(songs.map(s=>s.folder))].sort((a,b)=>a.localeCompare(b,'vi')).forEach(f=>$('folder').add(new Option(f,f)));
+    const up=chain(parent);
+    up.forEach(id=>tree.get(id).count++);
+    const path=up.map(id=>tree.get(id).name).join(' ');
+    return{id:f.id,name,folder,parent,up,n:words(name),p:words(path)};
+  }).sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true}));
   render();
 }
+function chain(id){
+  const out=[];
+  while(tree.has(id)&&!out.includes(id)){out.unshift(id);id=tree.get(id).parent}
+  return out;
+}
+function words(t){return t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)}
+const hit=(list,w)=>list.some(x=>(plain(w)===w?plain(x):x).startsWith(w));
+function score(s,q){
+  const same=(x,w)=>(plain(w)===w?plain(x):x).startsWith(w);
+  const phrase=s.n.some((_,i)=>q.every((w,j)=>s.n[i+j]&&same(s.n[i+j],w)));
+  if(phrase&&plain(s.n.join(' '))===plain(q.join(' ')))return 3;
+  if(phrase)return 2;
+  return q.every(w=>hit(s.n,w))?1:0;
+}
+function button(text,sub,act){
+  const b=document.createElement('button'),m=document.createElement('small');
+  m.textContent=sub;b.append(text,m);b.onclick=act;
+  return b;
+}
+function go(id){cwd=id;$('q').value='';render()}
 
 function render(){
-  const words=plain($('q').value).split(/\s+/).filter(Boolean);
-  const f=$('folder').value,only=$('favOnly').ariaPressed==='true';
-  view=songs.filter(s=>(!f||s.folder===f)&&(!only||favs.has(s.id))&&words.every(w=>s.key.includes(w)));
-  say(view.length+' bài'+(view.length>300?' (hiện 300 bài đầu, gõ để lọc thêm)':''));
+  const q=words($('q').value),only=$('favOnly').ariaPressed==='true',every=$('all').ariaPressed==='true';
+  const browsing=!q.length&&!only;
+  view=songs.filter(s=>{
+    if(only&&!favs.has(s.id))return false;
+    if(browsing)return s.parent===cwd;
+    if(q.length&&!every&&cwd&&!s.up.includes(cwd))return false;
+    return q.every(w=>hit(s.n,w)||hit(s.p,w));
+  });
+  if(q.length)view.sort((a,b)=>score(b,q)-score(a,q));
+  const subs=browsing?[...tree].filter(([,f])=>f.parent===cwd&&f.count).sort((a,b)=>a[1].name.localeCompare(b[1].name,'vi',{numeric:true})):[];
+  $('folders').replaceChildren(...subs.map(([id,f])=>{
+    const li=document.createElement('li');
+    li.append(button('📁 '+f.name,f.count+' bài',()=>go(id)));
+    return li;
+  }));
+  const crumbs=chain(cwd).map(id=>[id,tree.get(id).name]);
+  if(!top)crumbs.unshift(['','Drive']);
+  $('path').replaceChildren(...crumbs.map(([id,name])=>{
+    const b=document.createElement('button');
+    b.textContent=name+' ›';b.onclick=()=>go(id);
+    return b;
+  }));
+  say(browsing?subs.length+' thư mục, '+view.length+' bài ở đây':view.length+' bài'+(view.length>300?' (hiện 300 bài đầu)':''));
   $('list').replaceChildren(...view.slice(0,300).map(s=>{
-    const li=document.createElement('li'),b=document.createElement('button'),h=document.createElement('button'),m=document.createElement('small');
+    const li=document.createElement('li'),h=document.createElement('button');
     li.className=s.id===current?'now':'';
-    m.textContent=s.folder;
-    b.append(s.name,m);
-    b.onclick=()=>play(s);
     h.textContent=favs.has(s.id)?'♥':'♡';
     h.ariaLabel='Yêu thích';
     h.onclick=()=>{favs.has(s.id)?favs.delete(s.id):favs.add(s.id);store.set('favs',[...favs]);render()};
-    li.append(b,h);
+    li.append(button(s.name,s.folder,()=>{queue=[...view];play(s)}),h);
     return li;
   }));
 }
@@ -168,17 +217,22 @@ async function play(s){
   }catch(e){if(mine===request)$('title').textContent='Không phát được: '+e.message}
 }
 function step(d){
-  if(!view.length)return;
-  const i=view.findIndex(s=>s.id===current);
-  let n=i<0?0:(i+d+view.length)%view.length;
-  if($('shuffle').ariaPressed==='true'&&view.length>1)do n=Math.floor(Math.random()*view.length);while(n===i);
-  play(view[n]);
+  if(!queue.length)return;
+  const i=queue.findIndex(s=>s.id===current);
+  let n=i<0?0:(i+d+queue.length)%queue.length;
+  if($('shuffle').ariaPressed==='true'&&queue.length>1)do n=Math.floor(Math.random()*queue.length);while(n===i);
+  play(queue[n]);
 }
-$('q').oninput=$('folder').onchange=render;
-for(const id of['favOnly','shuffle','repeat'])$(id).onclick=e=>{
+$('q').oninput=render;
+$('playAll').onclick=()=>{
+  const q=words($('q').value).length||$('favOnly').ariaPressed==='true';
+  queue=q?[...view]:songs.filter(s=>!cwd||s.up.includes(cwd));
+  if(queue.length)play($('shuffle').ariaPressed==='true'?queue[Math.floor(Math.random()*queue.length)]:queue[0]);
+};
+for(const id of['all','favOnly','shuffle','repeat'])$(id).onclick=e=>{
   const b=e.currentTarget;
   b.ariaPressed=String(b.ariaPressed!=='true');
-  if(id==='favOnly')render();
+  if(id==='favOnly'||id==='all')render();
   if(id==='repeat')$('player').loop=b.ariaPressed==='true';
 };
 $('prev').onclick=()=>step(-1);
